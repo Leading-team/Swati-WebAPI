@@ -70,12 +70,12 @@ namespace SWWebAPI.Controllers
 
         }
         [HttpPost("AddNewSubscriber")]
-        private async Task<int> CreateMagazineSubscriberAsync(
+        public async Task<int> CreateMagazineSubscriberAsync(
           ShippingAddressRequest request)
         {
 
-            var result = new CreateMagazineSubscriptionResult();
-
+           // var result = new CreateMagazineSubscriptionResult();
+            int SubscriberId = 0;
             var connection = this.dbContext.Database.GetDbConnection();
 
             await using var command = connection.CreateCommand();
@@ -111,8 +111,8 @@ namespace SWWebAPI.Controllers
 
                 await command.ExecuteNonQueryAsync();
 
-                result.SubscriberId = (int)subscriberIdParam.Value;
-                return result.SubscriberId;
+                SubscriberId = (int)subscriberIdParam.Value;
+                return SubscriberId;
             }
             catch(SqlException ex)
             {
@@ -127,7 +127,7 @@ namespace SWWebAPI.Controllers
 
             }
         }
-        [HttpPost("AddSubscriber")]
+       /* [HttpPost("AddSubscriber")]
         public IActionResult AddSubscriber(AddSubscriberDto addSubscriberDto)
         {
             var subscriberEntity = new subscribers()
@@ -147,7 +147,7 @@ namespace SWWebAPI.Controllers
             dbContext.subscribers.Add(subscriberEntity);
             dbContext.SaveChanges();
             return Ok(subscriberEntity);
-        }
+        }*/
         [HttpPut("UpdateSubscriber")]
         public IActionResult UpdateSubscriber(int subscriber_id, UpdateSubscriberDto updateSubscriberDto)
         {
