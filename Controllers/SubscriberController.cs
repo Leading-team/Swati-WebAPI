@@ -47,12 +47,13 @@ namespace SWWebAPI.Controllers
             // Find subscriber by name or email
             subscriber? subscriber = null;  // Make it nullable with '?'
 
-            if (!string.IsNullOrWhiteSpace(loginDto.subscriber_name))
-            {
-                subscriber = this.dbContext.subscriber.FirstOrDefault(s =>
-                    s.subscriber_name == loginDto.subscriber_name);
-            }
-            else if (!string.IsNullOrWhiteSpace(loginDto.email))
+            //if (!string.IsNullOrWhiteSpace(loginDto.subscriber_name))
+            //{
+            //    subscriber = this.dbContext.subscriber.FirstOrDefault(s =>
+            //        s.subscriber_name == loginDto.subscriber_name);
+            //}
+            //else 
+            if (!string.IsNullOrWhiteSpace(loginDto.email))
             {
                 subscriber = dbContext.subscriber.FirstOrDefault(s =>
                     s.email == loginDto.email);
