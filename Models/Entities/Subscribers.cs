@@ -16,5 +16,6 @@ namespace SWWebAPI.Models.Entities
         public string state { get; set; }
         public int pincode { get; set; }
         public required string mobilenumber { get; set; }
+        public string password { get; set; }
     }
 }

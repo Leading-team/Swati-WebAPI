@@ -1,5 +1,10 @@
 ﻿namespace SWWebAPI.Models.Entities
 {
+    public class VerifySubscriberLoginDto
+    {
+        public string subscriber_name { get; set; }
+        public string Password { get; set; }
+    }
     public class AddSubscriberDto
     {
         public string? subscriber_name { get; set; }

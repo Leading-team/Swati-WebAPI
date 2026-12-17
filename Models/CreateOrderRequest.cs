@@ -14,6 +14,7 @@
         public List<string>? ChargeIds { get; set; }
 
         public string? LanguageCode { get; set; }
+        public string Password { get; set; } = "";
 
         // Shipping / Customer details
         public ShippingAddressRequest? ShippingAddress { get; set; }
@@ -30,5 +31,9 @@
         public string State { get; set; } = "";
         public string PostalCode { get; set; } = "";
         public string Country { get; set; } = "";
+        public string Password { get; set; } = "";
+
+        public int CountryId { get; set; } = 0;
+
     }
 }

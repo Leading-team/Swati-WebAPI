@@ -80,27 +80,66 @@ namespace SWWebAPI.Controllers
             string blobcotainerName = "swati-images";
             var containerClient = new BlobContainerClient(Azurestrgconnection_string, blobcotainerName);
             List<swati_images> images = new List<swati_images>();
-            try
-            {
-                images = await dbContext.swati_images
-         .Where(m => string.IsNullOrEmpty(source) || m.source == source)
-   .ToListAsync();
-            }
-            catch (Microsoft.Data.SqlClient.SqlException ex)
-            {
-                return StatusCode(503, new
-                {
-                    success = false,
-                    message = "Unable to connect to the database. Please try again later."
-                });
-            }
             var result = new List<object>();
-            var files = new List<string>();
+            /* try
+             {
+                 images = await dbContext.swati_images
+          .Where(m => string.IsNullOrEmpty(source) || m.source == source)
+    .ToListAsync();
+             }
+             catch (Microsoft.Data.SqlClient.SqlException ex)
+             {
+                 return StatusCode(503, new
+                 {
+                     success = false,
+                     message = "Unable to connect to the database. Please try again later."
+                 });
+             }
+             var result = new List<object>();
+             var files = new List<string>();
+             try
+             {
+                 foreach (var image in images)
+                 {
+                     BlobClient blobClient =
+                         containerClient.GetBlobClient(image.filename);
+
+                     if (!await blobClient.ExistsAsync())
+                     {
+                         continue;
+                     }
+
+                     result.Add(new
+                     {
+                         source = image.source,
+                         fileUrl = $"/api/menulist/images?fileName={Uri.EscapeDataString(image.filename)}"
+                     });
+                 }
+             }
+             catch (Exception ex)
+             {
+                 //logger.LogError(ex, "Error retrieving magazine images");
+                 throw;
+             }*/
             try
             {
                 foreach (var image in images)
                 {
                     BlobClient blobClient = containerClient.GetBlobClient(image.filename);
+
+                    //var properties = await blobClient.GetPropertiesAsync();
+
+                    //var imageStream = await blobClient.OpenReadAsync();
+
+                    //Response.Headers.CacheControl =
+                    //    "private, no-store";
+
+                    //return File(
+                    //    imageStream,
+                    //    properties.Value.ContentType
+                    //        ?? "application/octet-stream"
+                    //);
+
 
                     if (!await blobClient.ExistsAsync())
                     {
@@ -147,6 +186,44 @@ namespace SWWebAPI.Controllers
             }
 
             return Ok(result);
+        }
+
+        [HttpGet("GetMagazineImage")]
+        public async Task<IActionResult> GetMagazineImage(
+    [FromQuery] string fileName)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(fileName))
+                    return BadRequest("Image filename is required.");
+
+                string Azurestrgconnection_string = _configuration.GetConnectionString("AzureBlobStorage");
+                string blobcotainerName = "swati-images";
+                var containerClient = new BlobContainerClient(Azurestrgconnection_string, blobcotainerName);
+                BlobClient blobClient =
+                    containerClient.GetBlobClient(fileName);
+
+                if (!await blobClient.ExistsAsync())
+                    return NotFound();
+
+                var properties = await blobClient.GetPropertiesAsync();
+
+                var imageStream = await blobClient.OpenReadAsync();
+
+                Response.Headers.CacheControl = "private, no-store";
+
+                return File(
+                    imageStream,
+                    properties.Value.ContentType ?? "application/octet-stream"
+                );
+            }
+            catch (Exception ex)
+            {
+                //logger.LogError(ex,
+                  //  "Error loading magazine image: {FileName}", fileName);
+
+                return StatusCode(500, "Unable to load image.");
+            }
         }
 
     }

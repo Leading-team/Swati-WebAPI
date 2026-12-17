@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using SWWebAPI.Controllers;
 using SWWebAPI.Data;
 using SWWebAPI.Models;
 using SWWebAPI.Models.Entities;
@@ -74,6 +75,9 @@ builder.Services.AddScoped<SWWebAPI.Services.JwtService>();
 builder.Services.Configure<EmailSettings>(
     builder.Configuration.GetSection("EmailSettings"));
 
+builder.Services.Configure<PaymentController.CcAvenueOptions>(
+    builder.Configuration.GetSection("CcAvenue"));
+
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<ContactUsService>();
 
@@ -94,6 +98,7 @@ var app = builder.Build();
 //}
 
 app.UseHttpsRedirection();
+app.UseRouting();
 app.UseCors("AllowAllOrigins");
 app.UseAuthentication();
 app.UseAuthorization();

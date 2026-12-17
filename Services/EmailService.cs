@@ -10,6 +10,9 @@ public interface IEmailService
     Task SendContactEmailAsync(
         ContactUsRequest request,
         CancellationToken cancellationToken = default);
+    Task SendUserLoginCredentialsEmailAsync(
+    ContactUsRequest request,
+    CancellationToken cancellationToken = default);
     Task SendSubscriptionPaymentEmailAsync(
     SubscriptionPaymentEmailRequest request,
     CancellationToken cancellationToken = default);
@@ -23,6 +26,56 @@ public class EmailService : IEmailService
     {
         _settings = options.Value;
     }
+
+    public async Task SendUserLoginCredentialsEmailAsync(
+    ContactUsRequest request,
+    CancellationToken cancellationToken = default)
+    {
+        var message = new MimeMessage();
+
+        message.From.Add(new MailboxAddress(
+            _settings.FromName,
+            _settings.FromEmail));
+
+        //message.To.Add(MailboxAddress.Parse(_settings.ToEmail));
+        message.To.Add(MailboxAddress.Parse(request.Email));
+
+        // Customer email will be available as Reply-To.
+        message.ReplyTo.Add(
+            MailboxAddress.Parse(request.Email));
+
+        message.Subject = $"Your Login Credentials - Swati Magazine";
+        // < p >< b > Subject:</ b > { System.Net.WebUtility.HtmlEncode(request.EnquiryType ?? "")}</ p >
+        message.Body = new BodyBuilder
+        {
+            HtmlBody = $@"
+                <h2>Your Login Credentials - Swati Magazine</h2>
+                <p><b>Name:</b> {System.Net.WebUtility.HtmlEncode(request.FullName)}</p>
+                <p><b>Email:</b> {System.Net.WebUtility.HtmlEncode(request.Email)}</p>
+                <p><b>Password:</b> {System.Net.WebUtility.HtmlEncode(request.Password ?? "")}</p>
+                <p><b>Message:</b></p>
+                <p>{System.Net.WebUtility.HtmlEncode(request.Message).Replace("\n", "<br/>")}</p>"
+        }.ToMessageBody();
+
+        var client = new MailKit.Net.Smtp.SmtpClient();
+
+        await client.ConnectAsync(
+            _settings.Host,
+            _settings.Port,
+            SecureSocketOptions.StartTls,
+            cancellationToken);
+
+        await client.AuthenticateAsync(
+            _settings.Username,
+            _settings.Password,
+            cancellationToken);
+
+        var response = await client.SendAsync(message, cancellationToken);
+
+        await client.DisconnectAsync(true, cancellationToken);
+    }
+
+
 
     public async Task SendContactEmailAsync(
         ContactUsRequest request,

@@ -1,19 +1,24 @@
-﻿using MailKit.Search;
+﻿using CcAvenueSample.Api;
+using MailKit.Search;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Org.BouncyCastle.Ocsp;
 using SWWebAPI.Data;
+using SWWebAPI.Handler;
 using SWWebAPI.Models;
 using SWWebAPI.Models.Entities;
 using SWWebAPI.Services;
 using System.Data;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using static SWWebAPI.Controllers.PaymentController;
 
 namespace SWWebAPI.Controllers
 {
@@ -26,16 +31,18 @@ namespace SWWebAPI.Controllers
         private readonly HttpClient _httpClient;
         private readonly ApplicationDbContext _dbContext;
         private readonly IEmailService _emailService;
-
+        private readonly IOptions<CcAvenueOptions> _ccAvenueOptions;
+        //private readonly string _frontendUrl = "https://swatipublication.com/";
         public PaymentController(
             RazorpayClient razorpay,
-            IOptions<RazorpayOptions> options, HttpClient httpClient, ApplicationDbContext dbContext, IEmailService emailService)
+            IOptions<RazorpayOptions> options, HttpClient httpClient, ApplicationDbContext dbContext, IEmailService emailService,IOptions<CcAvenueOptions> ccAvenueOptions)
         {
             _razorpay = razorpay;
             _options = options.Value;
             _httpClient = httpClient;
             _dbContext = dbContext;
             _emailService = emailService;
+            _ccAvenueOptions = ccAvenueOptions;
         }
         // GET: /api/payment/config
         [HttpGet("config")]
@@ -52,6 +59,10 @@ namespace SWWebAPI.Controllers
 
             return Ok(new { keyId });
         }
+
+
+        
+
         private async Task<CreateMagazineSubscriptionResult> CreateMagazineSubscriptionAsync(
        CreateOrderRequest request,
        decimal amount,
@@ -67,6 +78,8 @@ namespace SWWebAPI.Controllers
             command.CommandType = CommandType.StoredProcedure;
 
             command.Parameters.Add(new SqlParameter("@FullName", request.ShippingAddress!.FullName));
+           
+            command.Parameters.Add(new SqlParameter("@Password", request.Password));
             command.Parameters.Add(new SqlParameter("@Email",
                 (object?)request.ShippingAddress.Email ?? DBNull.Value));
             command.Parameters.Add(new SqlParameter("@Mobile", request.ShippingAddress.Phone));
@@ -211,6 +224,133 @@ namespace SWWebAPI.Controllers
             ) ?? throw new Exception("Unable to retrieve payment details.");
         }
 
+
+        // POST: /api/payment/initiate
+        [HttpPost("initiate")]
+        public async Task<IActionResult> InitiatePayment([FromBody] CreateOrderRequest  req) //InitiateRequest
+        {
+            var o = _ccAvenueOptions.Value;
+            if (req.Amount <= 0)
+                return BadRequest(new { error = "Amount must be > 0" });
+
+            var orderId = $"ORD{DateTime.UtcNow:yyyyMMddHHmmssfff}";
+
+            // CCAvenue parses name=value&name=value, so strip & and = from user input
+            static string Clean(string? s) => (s ?? "").Replace("&", " ").Replace("=", " ").Trim();
+
+            var fields = new List<KeyValuePair<string, string>>
+            {
+                new("merchant_id", o.MerchantId),
+                new("order_id", orderId),
+                new("currency", o.Currency),
+                new("amount", req.Amount.ToString("0.00", CultureInfo.InvariantCulture)),
+                new("redirect_url", o.ResponseUrl),
+                new("cancel_url", o.ResponseUrl),
+                new("language", "EN"),
+                new("billing_name", Clean(req.ShippingAddress.FullName)),
+                new("billing_email", Clean(req.ShippingAddress.Email)),
+                new("billing_tel", Clean(req.ShippingAddress.Phone))
+                //new("merchant_param1", req.Term + "")
+            };
+
+            var plain = string.Join("&", fields.Select(f => $"{f.Key}={f.Value}"));
+            var encRequest = CcAvenueCrypto.Encrypt(plain, o.WorkingKey);
+
+            decimal amount = await GetSubscriptionAmountAsync(req.PlanId);
+            // 2. Resolve CountryId using your country table
+            int countryId = 1; //await GetCountryIdAsync(request.CountryCode);
+           // req.Password = PasswordGenerator.GenerateStrongPassword(10);
+            // 3. Insert all subscription records
+            var subscription = await CreateMagazineSubscriptionAsync(
+                req,
+                amount,
+                countryId);
+
+            // 5. Save Razorpay Order ID
+            await UpdateRazorpayOrderIdAsync(
+                subscription.PaymentRecordId,
+                orderId);
+
+            return Ok(new
+            {
+                orderId,
+                gatewayUrl = o.GatewayUrl,
+                accessCode = o.AccessCode,
+                encRequest
+            });
+        }
+        // POST: /api/payment/response
+        [HttpPost("response")]
+        [IgnoreAntiforgeryToken]
+        public async Task<IActionResult> HandlePaymentResponse()
+        {
+            var o = _ccAvenueOptions.Value;
+            try
+            {
+                var form = await Request.ReadFormAsync();
+                var encResp = form["encResp"].ToString();
+                if (string.IsNullOrEmpty(encResp))
+                    return Redirect($"{o.FrontendUrl}/result?order_status=Invalid&failure_message=Empty+response");
+
+                var plain = CcAvenueCrypto.Decrypt(encResp, _ccAvenueOptions.Value.WorkingKey);
+                //_logger.LogInformation("CCAvenue response: {Plain}", plain);
+
+                var data = plain.Split('&', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(p => p.Split('=', 2))
+                    .ToDictionary(p => p[0], p => p.Length > 1 ? p[1] : "");
+
+                string G(string k) => Uri.EscapeDataString(data.GetValueOrDefault(k, ""));
+
+                // NOTE: in production, confirm final status server-side via CCAvenue's Order Status API
+                // and update your DB here. Never trust only the browser redirect.
+
+                var paymentRecord = await GetPaymentRecordByOrderIdAsync(
+        G("order_id"));
+
+
+                string SubscriberPassword = PasswordGenerator.GenerateStrongPassword(10);
+                var encryptedPassword = PasswordHashHandler.HashPassword(SubscriberPassword);
+                await UpdateSubscriptionPaymentAsync(
+             paymentRecord.subscription_payment_id, encryptedPassword,
+             G("tracking_id"),
+              G("order_status"),
+             G("payment_mode"),
+             true
+         );
+
+              //  var subscriptionEmailDetails = await GetSubscriptionEmailDetailsAsync(paymentRecord.subscription_payment_id);
+              //  if(subscriptionEmailDetails != null && SubscriberPassword != null)
+              //  {
+              //      throw new Exception("Subscription email details not found.");
+              //  }
+              //  _emailService.SendUserLoginCredentialsEmailAsync(new ContactUsRequest
+              //{
+              //    FullName = subscriptionEmailDetails.SubscriberName,
+              //    Email = subscriptionEmailDetails.Email,
+              //    Password = SubscriberPassword,
+              //    Message = $"Your subscription has been activated. Your login credentials are provided below."
+              //});
+
+
+                var qs = $"order_id={G("order_id")}&order_status={G("order_status")}&tracking_id={G("tracking_id")}" +
+                         $"&bank_ref_no={G("bank_ref_no")}&amount={G("amount")}&payment_mode={G("payment_mode")}" +
+                         $"&failure_message={G("failure_message")}&status_message={G("status_message")}";
+                return Redirect($"{o.FrontendUrl}/subscription?{qs}");
+                //return Ok(new
+                //{
+                //    success = true,
+                //    message = "Payment signature verified successfully.",
+                //    orderId = G("order_id"),
+                //    paymentId = G("tracking_id")
+                //});
+            }
+            catch (Exception ex)
+            {
+                //_logger.LogError(ex, "Error processing payment response");
+                return Redirect($"{o.FrontendUrl}/subscription?order_status=Error&failure_message=Processing+error");
+            }
+        }
+
         [HttpPost("create-order")]
         public async Task<IActionResult> CreateOrder(
         [FromBody] CreateOrderRequest request)
@@ -262,7 +402,7 @@ namespace SWWebAPI.Controllers
             }
         }
         private async Task UpdateSubscriptionPaymentAsync(
-    int paymentRecordId,
+    int paymentRecordId,string subscriberPassword,
     string razorpayPaymentId,
     string paymentStatus,
     string? paymentMethod,
@@ -279,6 +419,11 @@ namespace SWWebAPI.Controllers
                 "@PaymentRecordId", SqlDbType.Int)
             {
                 Value = paymentRecordId
+            });
+            command.Parameters.Add(new SqlParameter(
+             "@SubscriberPassword", SqlDbType.NVarChar, 150)
+            {
+                Value = subscriberPassword
             });
 
             command.Parameters.Add(new SqlParameter(
@@ -405,7 +550,7 @@ namespace SWWebAPI.Controllers
                 string paymentStatus = payment.Status.ToLowerInvariant();
 
                 await UpdateSubscriptionPaymentAsync(
-                    paymentRecord.subscription_payment_id,
+                    paymentRecord.subscription_payment_id,"",
                     request.PaymentId,
                     paymentStatus,
                     payment.Method,
@@ -462,7 +607,7 @@ namespace SWWebAPI.Controllers
         private async Task<decimal> GetSubscriptionAmountAsync(int planId)
         {
             var plan = await _dbContext.planprice
-                .FirstOrDefaultAsync(x => x.plan_id == planId);
+                .FirstOrDefaultAsync(x => x.planpriceid == planId);
 
             if (plan == null)
                 throw new Exception("Subscription plan not found.");
@@ -579,6 +724,19 @@ WHERE SP.subscription_payment_id =" + subscriptionPaymentId;
 
             [JsonPropertyName("method")]
             public string Method { get; set; } = "";
+        }
+        public record InitiateRequest(decimal Amount, string? Name, string? Email, string? Phone,int PlanId);
+
+        public class CcAvenueOptions
+        {
+            public string MerchantId { get; set; } = "";
+            public string AccessCode { get; set; } = "";
+            public string WorkingKey { get; set; } = "";
+            public string GatewayUrl { get; set; } = "";
+            public string Currency { get; set; } = "INR";
+            public string ResponseUrl { get; set; } = "";
+            public string FrontendUrl { get; set; } = "";
+          
         }
 
     }

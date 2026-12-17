@@ -26,9 +26,111 @@ namespace SWWebAPI.Controllers
             this.dbContext = dbContext;
             _configuration = configuration;
         }
-        
+        [HttpGet("GetSubscriberSubscriptionPlan/{subscriberId}")]
+        public async Task<IActionResult> GetSubscriberSubscriptionPlan(int subscriberId)
+        {
+            try
+            {
+                if (subscriberId <= 0)
+                {
+                    return BadRequest(new
+                    {
+                        success = false,
+                        message = "Invalid subscriber ID"
+                    });
+                }
+
+                var connection = this.dbContext.Database.GetDbConnection();
+                await using var command = connection.CreateCommand();
+
+                command.CommandText = @"
+            SELECT 
+                SP.RazorpayOrderId AS OrderNo,
+                SBP.plan_name + ' ' + L.description AS PlanName,
+                SB.issue_date AS StartDate,
+                CASE
+                    WHEN SB.expirydate >= GETDATE() THEN N'Active'
+                    ELSE N'Expired'
+                END AS SubscriptionStatus,
+                SB.expirydate AS ExpiryDate 
+            FROM subscription SB
+            INNER JOIN subscription_payment SP ON SB.subscription_id = SP.subscription_id
+            INNER JOIN [dbo].[subscription_plan] SBP ON SB.plan_id = SBP.plan_id
+            INNER JOIN [dbo].magazine M ON SBP.magazine_id = M.magazine_id
+            INNER JOIN dbo.language L ON M.language_id = L.language_id
+            WHERE SB.subscriber_id = @SubscriberId AND SP.paymentstatus = 'Captured'
+            ORDER BY SB.issue_date DESC";
+
+                command.CommandType = CommandType.Text;
+                command.Parameters.Add(new SqlParameter("@SubscriberId", subscriberId));
+
+                bool openedConnection = connection.State != ConnectionState.Open;
+
+                try
+                {
+                    if (openedConnection)
+                        await connection.OpenAsync();
+
+                    var subscriptionPlans = new List<GetSubscriberSubscriptionPlanDto>();
+
+                    await using (var reader = await command.ExecuteReaderAsync())
+                    {
+                        while (await reader.ReadAsync())
+                        {
+                            subscriptionPlans.Add(new GetSubscriberSubscriptionPlanDto
+                            {
+                                OrderNo = reader["OrderNo"].ToString(),
+                                PlanName = reader["PlanName"].ToString(),
+                                StartDate = Convert.ToDateTime(reader["StartDate"]),
+                                SubscriptionStatus = reader["SubscriptionStatus"].ToString(),
+                                ExpiryDate = Convert.ToDateTime(reader["ExpiryDate"])
+                            });
+                        }
+                    }
+
+                    if (subscriptionPlans.Count == 0)
+                    {
+                        return NotFound(new
+                        {
+                            success = false,
+                            message = "No active subscription plans found for this subscriber"
+                        });
+                    }
+
+                    return Ok(new
+                    {
+                        success = true,
+                        data = subscriptionPlans,
+                        count = subscriptionPlans.Count
+                    });
+                }
+                catch (SqlException ex)
+                {
+                    return StatusCode(500, new
+                    {
+                        success = false,
+                        message = "Database error occurred",
+                        error = ex.Message
+                    });
+                }
+                finally
+                {
+                    if (openedConnection)
+                        await connection.CloseAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    success = false,
+                    message = "An unexpected error occurred",
+                    error = ex.Message
+                });
+            }
+        }
         [HttpGet("GetAllSubscriptionPlans")]
-        public async Task<IActionResult> GetAllSubscriptionPlans([FromQuery] int? CountryId,[FromQuery] int? LanguageId)
+        public async Task<IActionResult> GetAllSubscriptionPlans([FromQuery] int? CountryId, [FromQuery] int? LanguageId)
         {
             CountryId = CountryId ?? 1;
             LanguageId = LanguageId ?? 21; // Set your required default
@@ -39,8 +141,7 @@ namespace SWWebAPI.Controllers
             try
             {
                 string? storageConnectionString =
-          _configuration.GetConnectionString("AzureBlobStorage");
-
+                _configuration.GetConnectionString("AzureBlobStorage");
                 if (string.IsNullOrWhiteSpace(storageConnectionString))
                 {
                     //_logger.LogError(

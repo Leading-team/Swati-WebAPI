@@ -1,8 +1,13 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using SWWebAPI.Data;
 using SWWebAPI.Models;
 using SWWebAPI.Models.Entities;
+using System.Data;
+using SWWebAPI.Handler;
+using static SWWebAPI.Controllers.PaymentController;
 
 namespace SWWebAPI.Controllers
 {
@@ -15,11 +20,112 @@ namespace SWWebAPI.Controllers
         {
             this.dbContext = dbContext;
         }
+        [HttpPost("VerifySubscriberLogin")]
+        public IActionResult VerifySubscriberLogin([FromBody] VerifySubscriberLoginDto loginDto)
+        {
+            // Validate input parameters
+            if (string.IsNullOrWhiteSpace(loginDto?.subscriber_name) ||
+                string.IsNullOrWhiteSpace(loginDto?.Password))
+            {
+                return BadRequest(new { status = "error", message = "subscriber_name and Password are required" });
+            }
+
+            // Find subscriber by name
+            var subscriber = dbContext.subscribers.FirstOrDefault(s => s.subscriber_name == loginDto.subscriber_name);
+
+            if (subscriber is null)
+            {
+                return Unauthorized(new { status = "failed", message = "Invalid subscriber name" });
+            }
+
+            // Verify encrypted password using PasswordHashHandler
+            if (!PasswordHashHandler.VerifyPassword(loginDto.Password, subscriber.password))
+            {
+                return Unauthorized(new { status = "failed", message = "Invalid password" });
+            }
+
+            // Check if subscription is still valid
+            //if (subscriber.expirydate < DateTime.Now)
+            //{
+            //    return Unauthorized(new
+            //    {
+            //        status = "expired",
+            //        message = "Subscription has expired",
+            //        expiryDate = subscriber.expirydate
+            //    });
+            //}
+
+            return Ok(new
+            {
+                status = "success",
+                message = "Login verified successfully",
+                subscriber_id = subscriber.subscriber_id,
+                subscriber_name = subscriber.subscriber_name
+            });
+        }
         [HttpGet("GetAllSubscribers")]
         public IActionResult GetAllSubscribers()
         {
             return Ok(dbContext.subscribers.ToList());
 
+        }
+        [HttpPost("AddNewSubscriber")]
+        private async Task<int> CreateMagazineSubscriberAsync(
+          ShippingAddressRequest request)
+        {
+
+            var result = new CreateMagazineSubscriptionResult();
+
+            var connection = this.dbContext.Database.GetDbConnection();
+
+            await using var command = connection.CreateCommand();
+
+            command.CommandText = "dbo.CreateMagazineSubscription";
+            command.CommandType = CommandType.StoredProcedure;
+
+            command.Parameters.Add(new SqlParameter("@FullName", request.FullName));
+            // Encrypt the password using PasswordHashHandler
+            var encryptedPassword = PasswordHashHandler.HashPassword(request.Password);
+            command.Parameters.Add(new SqlParameter("@Password", encryptedPassword));
+            command.Parameters.Add(new SqlParameter("@Email",
+                (object?)request.Email ?? DBNull.Value));
+            command.Parameters.Add(new SqlParameter("@Mobile", request.Phone));
+
+            command.Parameters.Add(new SqlParameter("@Address", request.Address));
+            command.Parameters.Add(new SqlParameter("@City", request.City));
+            command.Parameters.Add(new SqlParameter("@State", request.State));
+            command.Parameters.Add(new SqlParameter("@PostalCode", request.PostalCode));
+            command.Parameters.Add(new SqlParameter("@CountryId", request.CountryId));
+
+            var subscriberIdParam = new SqlParameter("@SubscriberId", SqlDbType.Int)
+            {
+                Direction = ParameterDirection.Output
+            };
+            command.Parameters.Add(subscriberIdParam);
+            bool openedConnection = connection.State != ConnectionState.Open;
+
+            try
+            {
+                if (openedConnection)
+                    await connection.OpenAsync();
+
+                await command.ExecuteNonQueryAsync();
+
+                result.SubscriberId = (int)subscriberIdParam.Value;
+                return result.SubscriberId;
+            }
+            catch(SqlException ex)
+            {
+                return 0;
+                // Log the exception (ex) as needed
+                //throw new Exception("An error occurred while creating the magazine subscription.", ex);
+            }
+            finally
+            {
+                if (openedConnection)
+                    await connection.CloseAsync();
+
+            }
         }
         [HttpPost("AddSubscriber")]
         public IActionResult AddSubscriber(AddSubscriberDto addSubscriberDto)

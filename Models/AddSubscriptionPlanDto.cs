@@ -12,4 +12,12 @@
         public bool active { get; set; } = true;
 
     }
+    public class GetSubscriberSubscriptionPlanDto
+    {
+        public string OrderNo { get; set; }
+        public string PlanName { get; set; }
+        public DateTime StartDate { get; set; }
+        public string SubscriptionStatus { get; set; }
+        public DateTime ExpiryDate { get; set; }
+    }
 }
