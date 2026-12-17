@@ -24,27 +24,60 @@ namespace SWWebAPI.Controllers
         public IActionResult VerifySubscriberLogin([FromBody] VerifySubscriberLoginDto loginDto)
         {
             // Validate input parameters
-            if (string.IsNullOrWhiteSpace(loginDto?.subscriber_name) ||
-                string.IsNullOrWhiteSpace(loginDto?.Password))
+            if (string.IsNullOrWhiteSpace(loginDto?.password))
             {
-                return BadRequest(new { status = "error", message = "subscriber_name and Password are required" });
+                return BadRequest(new
+                {
+                    status = "error",
+                    message = "Password is required"
+                });
             }
 
-            // Find subscriber by name
-            var subscriber = dbContext.subscribers.FirstOrDefault(s => s.subscriber_name == loginDto.subscriber_name);
+            // Check if either subscriber_name or email is provided
+            if (string.IsNullOrWhiteSpace(loginDto.subscriber_name) &&
+                string.IsNullOrWhiteSpace(loginDto.email))
+            {
+                return BadRequest(new
+                {
+                    status = "error",
+                    message = "Either subscriber_name or email is required"
+                });
+            }
+
+            // Find subscriber by name or email
+            subscriber? subscriber = null;  // Make it nullable with '?'
+
+            if (!string.IsNullOrWhiteSpace(loginDto.subscriber_name))
+            {
+                subscriber = this.dbContext.subscriber.FirstOrDefault(s =>
+                    s.subscriber_name == loginDto.subscriber_name);
+            }
+            else if (!string.IsNullOrWhiteSpace(loginDto.email))
+            {
+                subscriber = dbContext.subscriber.FirstOrDefault(s =>
+                    s.email == loginDto.email);
+            }
 
             if (subscriber is null)
             {
-                return Unauthorized(new { status = "failed", message = "Invalid subscriber name" });
+                return Unauthorized(new
+                {
+                    status = "failed",
+                    message = "Invalid subscriber credentials"
+                });
             }
 
             // Verify encrypted password using PasswordHashHandler
-            if (!PasswordHashHandler.VerifyPassword(loginDto.Password, subscriber.password))
+            if (!PasswordHashHandler.VerifyPassword(loginDto.password, subscriber.password))
             {
-                return Unauthorized(new { status = "failed", message = "Invalid password" });
+                return Unauthorized(new
+                {
+                    status = "failed",
+                    message = "Invalid password"
+                });
             }
 
-            // Check if subscription is still valid
+            // Check if subscription is still valid (optional)
             //if (subscriber.expirydate < DateTime.Now)
             //{
             //    return Unauthorized(new
@@ -60,13 +93,14 @@ namespace SWWebAPI.Controllers
                 status = "success",
                 message = "Login verified successfully",
                 subscriber_id = subscriber.subscriber_id,
-                subscriber_name = subscriber.subscriber_name
+                subscriber_name = subscriber.subscriber_name,
+                email = subscriber.email
             });
         }
         [HttpGet("GetAllSubscribers")]
         public IActionResult GetAllSubscribers()
         {
-            return Ok(dbContext.subscribers.ToList());
+            return Ok(this.dbContext.subscriber.ToList());
 
         }
         [HttpPost("AddNewSubscriber")]
@@ -80,7 +114,7 @@ namespace SWWebAPI.Controllers
 
             await using var command = connection.CreateCommand();
 
-            command.CommandText = "dbo.CreateMagazineSubscription";
+            command.CommandText = "dbo.CreateNewSubscriber";
             command.CommandType = CommandType.StoredProcedure;
 
             command.Parameters.Add(new SqlParameter("@FullName", request.FullName));
@@ -151,7 +185,7 @@ namespace SWWebAPI.Controllers
         [HttpPut("UpdateSubscriber")]
         public IActionResult UpdateSubscriber(int subscriber_id, UpdateSubscriberDto updateSubscriberDto)
         {
-            var subscriber = dbContext.subscribers.Find(subscriber_id);
+            var subscriber = this.dbContext.subscribers.Find(subscriber_id);
             if (subscriber is null)
             {
                 return NotFound();
@@ -164,7 +198,7 @@ namespace SWWebAPI.Controllers
             subscriber.mobilenumber = updateSubscriberDto.mobilenumber;
             subscriber.state = updateSubscriberDto.state;
             subscriber.pincode = updateSubscriberDto.pincode;
-            dbContext.SaveChanges();
+            this.dbContext.SaveChanges();
             return Ok(subscriber);
         }
     }
