@@ -47,6 +47,7 @@ namespace SWWebAPI.Controllers
             SELECT 
                 SP.RazorpayOrderId AS OrderNo,
                 SBP.plan_name + ' ' + L.description AS PlanName,ISNULL(SP.Amount, 0) AS Price,
+                CONCAT(LTRIM(RTRIM((select Symbol from Country where currency=SP.CurrencyCode))), CONVERT(varchar(30), CAST(SP.Amount AS decimal(18, 2)))) AS PriceSymbol,
                 SB.issue_date AS StartDate,
                 CASE
                     WHEN SB.expirydate >= GETDATE() THEN N'Active'
@@ -84,7 +85,8 @@ namespace SWWebAPI.Controllers
                                 StartDate = Convert.ToDateTime(reader["StartDate"]),
                                 SubscriptionStatus = reader["SubscriptionStatus"].ToString(),
                                 ExpiryDate = Convert.ToDateTime(reader["ExpiryDate"]),
-                                Price = Convert.ToDecimal(reader["Price"])
+                                Price = Convert.ToDecimal(reader["Price"]),
+                                PriceSymbol = reader["PriceSymbol"].ToString()
                             });
                         }
                     }
