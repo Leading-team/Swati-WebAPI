@@ -46,7 +46,7 @@ namespace SWWebAPI.Controllers
                 command.CommandText = @"
             SELECT 
                 SP.RazorpayOrderId AS OrderNo,
-                SBP.plan_name + ' ' + L.description AS PlanName,
+                SBP.plan_name + ' ' + L.description AS PlanName,SP.Amount Price,
                 SB.issue_date AS StartDate,
                 CASE
                     WHEN SB.expirydate >= GETDATE() THEN N'Active'
