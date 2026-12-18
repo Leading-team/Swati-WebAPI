@@ -19,5 +19,6 @@
         public DateTime StartDate { get; set; }
         public string SubscriptionStatus { get; set; }
         public DateTime ExpiryDate { get; set; }
+        public Decimal Price { get; set; }
     }
 }

@@ -46,7 +46,7 @@ namespace SWWebAPI.Controllers
                 command.CommandText = @"
             SELECT 
                 SP.RazorpayOrderId AS OrderNo,
-                SBP.plan_name + ' ' + L.description AS PlanName,SP.Amount Price,
+                SBP.plan_name + ' ' + L.description AS PlanName,ISNULL(SP.Amount, 0) AS Price,
                 SB.issue_date AS StartDate,
                 CASE
                     WHEN SB.expirydate >= GETDATE() THEN N'Active'
@@ -83,7 +83,8 @@ namespace SWWebAPI.Controllers
                                 PlanName = reader["PlanName"].ToString(),
                                 StartDate = Convert.ToDateTime(reader["StartDate"]),
                                 SubscriptionStatus = reader["SubscriptionStatus"].ToString(),
-                                ExpiryDate = Convert.ToDateTime(reader["ExpiryDate"])
+                                ExpiryDate = Convert.ToDateTime(reader["ExpiryDate"]),
+                                Price = Convert.ToDecimal(reader["Price"])
                             });
                         }
                     }
