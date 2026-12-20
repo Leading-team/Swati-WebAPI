@@ -15,6 +15,8 @@
 
         public string? LanguageCode { get; set; }
         public string Password { get; set; } = "";
+        public string OrderId { get; set; } = "";
+        public int SubscriberId { get; set; } = 0;
 
         // Shipping / Customer details
         public ShippingAddressRequest? ShippingAddress { get; set; }

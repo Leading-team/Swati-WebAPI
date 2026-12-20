@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using SWWebAPI.Controllers;
@@ -74,9 +75,19 @@ builder.Services.AddScoped<SWWebAPI.Services.JwtService>();
 
 builder.Services.Configure<EmailSettings>(
     builder.Configuration.GetSection("EmailSettings"));
+builder.Services.Configure<SMSSettings>(
+    builder.Configuration.GetSection("SmsSettings"));
+
+// Add direct registration:
+builder.Services.AddScoped(provider =>
+    provider.GetRequiredService<IOptions<SMSSettings>>().Value);
+
+builder.Services.AddScoped<SmsService>();
 
 builder.Services.Configure<PaymentController.CcAvenueOptions>(
     builder.Configuration.GetSection("CcAvenue"));
+
+builder.Services.AddHttpClient<CcAvenueStatusService>();
 
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<ContactUsService>();
@@ -86,6 +97,8 @@ builder.Services.Configure<RazorpayOptions>(
     builder.Configuration.GetSection("Razorpay"));
 
 builder.Services.AddHttpClient<RazorpayClient>();
+
+builder.Services.AddScoped<ISubscriberService, SubscriberService>();
 
 builder.Services.AddControllers();
 var app = builder.Build();

@@ -3,10 +3,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SWWebAPI.Data;
+using SWWebAPI.Handler;
 using SWWebAPI.Models;
 using SWWebAPI.Models.Entities;
+using SWWebAPI.Services;
 using System.Data;
-using SWWebAPI.Handler;
 using static SWWebAPI.Controllers.PaymentController;
 
 namespace SWWebAPI.Controllers
@@ -16,9 +17,11 @@ namespace SWWebAPI.Controllers
     public class SubscriberController : ControllerBase
     {
         private readonly ApplicationDbContext dbContext;
-        public SubscriberController(ApplicationDbContext dbContext)
+        private readonly ISubscriberService _subscriberService;
+        public SubscriberController(ApplicationDbContext dbContext, ISubscriberService subscriberService)
         {
             this.dbContext = dbContext;
+            _subscriberService = subscriberService;
         }
         [HttpPost("VerifySubscriberLogin")]
         public IActionResult VerifySubscriberLogin([FromBody] VerifySubscriberLoginDto loginDto)
@@ -105,12 +108,14 @@ namespace SWWebAPI.Controllers
 
         }
         [HttpPost("AddNewSubscriber")]
-        public async Task<int> CreateMagazineSubscriberAsync(
+        public async Task<IActionResult> CreateMagazineSubscriberAsync(
           ShippingAddressRequest request)
         {
+            var result = await _subscriberService.CreateMagazineSubscriberAsync(request);
+            return Ok(result);
 
-           // var result = new CreateMagazineSubscriptionResult();
-            int SubscriberId = 0;
+            /*int SubscriberId = 0;
+            bool IsExistingSubscriber = false;
             var connection = this.dbContext.Database.GetDbConnection();
 
             await using var command = connection.CreateCommand();
@@ -136,7 +141,15 @@ namespace SWWebAPI.Controllers
             {
                 Direction = ParameterDirection.Output
             };
+
             command.Parameters.Add(subscriberIdParam);
+            var subscriberExistsParam = new SqlParameter("@IsExisting", SqlDbType.Bit)
+            {
+                Direction = ParameterDirection.Output
+            };
+            command.Parameters.Add(subscriberExistsParam);
+
+
             bool openedConnection = connection.State != ConnectionState.Open;
 
             try
@@ -147,11 +160,20 @@ namespace SWWebAPI.Controllers
                 await command.ExecuteNonQueryAsync();
 
                 SubscriberId = (int)subscriberIdParam.Value;
-                return SubscriberId;
+                IsExistingSubscriber = (bool)subscriberExistsParam.Value;
+                return Ok(new
+                {
+                    subscriberId = SubscriberId,
+                    isExisting = IsExistingSubscriber
+                });
             }
             catch(SqlException ex)
             {
-                return 0;
+                return Ok(new
+                {
+                    subscriberId = -1,
+                    isExisting = IsExistingSubscriber
+                });
                 // Log the exception (ex) as needed
                 //throw new Exception("An error occurred while creating the magazine subscription.", ex);
             }
@@ -160,7 +182,7 @@ namespace SWWebAPI.Controllers
                 if (openedConnection)
                     await connection.CloseAsync();
 
-            }
+            }*/
         }
        /* [HttpPost("AddSubscriber")]
         public IActionResult AddSubscriber(AddSubscriberDto addSubscriberDto)

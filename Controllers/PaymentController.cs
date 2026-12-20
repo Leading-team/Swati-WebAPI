@@ -15,9 +15,11 @@ using SWWebAPI.Services;
 using System.Data;
 using System.Globalization;
 using System.Net.Http.Headers;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using static SWWebAPI.Controllers.PaymentController;
 
 namespace SWWebAPI.Controllers
@@ -32,10 +34,12 @@ namespace SWWebAPI.Controllers
         private readonly ApplicationDbContext _dbContext;
         private readonly IEmailService _emailService;
         private readonly IOptions<CcAvenueOptions> _ccAvenueOptions;
-        //private readonly string _frontendUrl = "https://swatipublication.com/";
+        private readonly SmsService _smsService;
+        private readonly ISubscriberService _subscriberService;
+        private readonly CcAvenueStatusService _statusService;   // new
         public PaymentController(
             RazorpayClient razorpay,
-            IOptions<RazorpayOptions> options, HttpClient httpClient, ApplicationDbContext dbContext, IEmailService emailService,IOptions<CcAvenueOptions> ccAvenueOptions)
+            IOptions<RazorpayOptions> options, HttpClient httpClient, ApplicationDbContext dbContext, IEmailService emailService, IOptions<CcAvenueOptions> ccAvenueOptions, SmsService smsService, ISubscriberService subscriberService, CcAvenueStatusService statusService)
         {
             _razorpay = razorpay;
             _options = options.Value;
@@ -43,6 +47,9 @@ namespace SWWebAPI.Controllers
             _dbContext = dbContext;
             _emailService = emailService;
             _ccAvenueOptions = ccAvenueOptions;
+            _smsService = smsService;
+            _subscriberService = subscriberService;
+            _statusService = statusService;
         }
         // GET: /api/payment/config
         [HttpGet("config")]
@@ -61,7 +68,7 @@ namespace SWWebAPI.Controllers
         }
 
 
-        
+
 
         private async Task<CreateMagazineSubscriptionResult> CreateMagazineSubscriptionAsync(
        CreateOrderRequest request,
@@ -78,7 +85,7 @@ namespace SWWebAPI.Controllers
             command.CommandType = CommandType.StoredProcedure;
 
             command.Parameters.Add(new SqlParameter("@FullName", request.ShippingAddress!.FullName));
-           
+
             command.Parameters.Add(new SqlParameter("@Password", request.Password));
             command.Parameters.Add(new SqlParameter("@Email",
                 (object?)request.ShippingAddress.Email ?? DBNull.Value));
@@ -99,11 +106,12 @@ namespace SWWebAPI.Controllers
             command.Parameters.Add(new SqlParameter("@Amount", amount));
             command.Parameters.Add(new SqlParameter("@CurrencyCode", "INR"));
             command.Parameters.Add(new SqlParameter("@PaymentMethod", DBNull.Value));
-
-            var subscriberIdParam = new SqlParameter("@SubscriberId", SqlDbType.Int)
-            {
-                Direction = ParameterDirection.Output
-            };
+            command.Parameters.Add(new SqlParameter("@OrderID", request.OrderId));
+            command.Parameters.Add(new SqlParameter("@SubscriberId", request.SubscriberId));
+            //var subscriberIdParam = new SqlParameter("@SubscriberId", SqlDbType.Int)
+            //{
+            //    Direction = ParameterDirection.Output
+            //};
 
             var addressIdParam = new SqlParameter("@AddressId", SqlDbType.Int)
             {
@@ -120,7 +128,7 @@ namespace SWWebAPI.Controllers
                 Direction = ParameterDirection.Output
             };
 
-            command.Parameters.Add(subscriberIdParam);
+            //command.Parameters.Add(subscriberIdParam);
             command.Parameters.Add(addressIdParam);
             command.Parameters.Add(subscriptionIdParam);
             command.Parameters.Add(paymentRecordIdParam);
@@ -134,7 +142,7 @@ namespace SWWebAPI.Controllers
 
                 await command.ExecuteNonQueryAsync();
 
-                result.SubscriberId = (int)subscriberIdParam.Value;
+                //result.SubscriberId = (int)subscriberIdParam.Value;
                 result.AddressId = (int)addressIdParam.Value;
                 result.SubscriptionId = (int)subscriptionIdParam.Value;
                 result.PaymentRecordId = (int)paymentRecordIdParam.Value;
@@ -145,7 +153,7 @@ namespace SWWebAPI.Controllers
             {
                 if (openedConnection)
                     await connection.CloseAsync();
-               
+
             }
         }
         private async Task UpdateRazorpayOrderIdAsync(
@@ -227,7 +235,7 @@ namespace SWWebAPI.Controllers
 
         // POST: /api/payment/initiate
         [HttpPost("initiate")]
-        public async Task<IActionResult> InitiatePayment([FromBody] CreateOrderRequest  req) //InitiateRequest
+        public async Task<IActionResult> InitiatePayment([FromBody] CreateOrderRequest req) //InitiateRequest
         {
             var o = _ccAvenueOptions.Value;
             if (req.Amount <= 0)
@@ -259,17 +267,23 @@ namespace SWWebAPI.Controllers
             decimal amount = await GetSubscriptionAmountAsync(req.PlanId);
             // 2. Resolve CountryId using your country table
             int countryId = 1; //await GetCountryIdAsync(request.CountryCode);
-           // req.Password = PasswordGenerator.GenerateStrongPassword(10);
-            // 3. Insert all subscription records
+                               // req.Password = PasswordGenerator.GenerateStrongPassword(10);
+                               // 3. Insert all subscription records
+
+
+            var result = await _subscriberService.CreateMagazineSubscriberAsync(req.ShippingAddress);
+
+            req.OrderId = orderId;
+            req.SubscriberId = result.SubscriberId;
             var subscription = await CreateMagazineSubscriptionAsync(
                 req,
                 amount,
                 countryId);
 
-            // 5. Save Razorpay Order ID
-            await UpdateRazorpayOrderIdAsync(
-                subscription.PaymentRecordId,
-                orderId);
+            //// 5. Save Razorpay Order ID
+            //await UpdateRazorpayOrderIdAsync(
+            //    subscription.PaymentRecordId,
+            //    orderId);
 
             return Ok(new
             {
@@ -279,6 +293,9 @@ namespace SWWebAPI.Controllers
                 encRequest
             });
         }
+        private static bool IsPaid(string? s) =>
+    s != null && new[] { "Success", "Successful", "Shipped" }
+        .Contains(s, StringComparer.OrdinalIgnoreCase);
         // POST: /api/payment/response
         [HttpPost("response")]
         [IgnoreAntiforgeryToken]
@@ -303,35 +320,88 @@ namespace SWWebAPI.Controllers
 
                 // NOTE: in production, confirm final status server-side via CCAvenue's Order Status API
                 // and update your DB here. Never trust only the browser redirect.
+               var orderId = data.GetValueOrDefault("order_id", "");
+  /*               var trackingId = data.GetValueOrDefault("tracking_id", "");
+                var paidAmount = data.GetValueOrDefault("amount", "");
+                var status = data.GetValueOrDefault("order_status", "");
+                // Confirm with CCAvenue before telling the customer it succeeded
+                if (IsPaid(status))
+                {
+                    try
+                    {
+                        var verified = await _statusService.GetOrderStatusAsync(orderId, trackingId);
+                        var verifiedStatus = verified.TryGetValue("order_status", out var el) ? el.GetString() : null;
+                        if (!IsPaid(verifiedStatus)) status = "Unverified";
+                    }
+                    catch (Exception ex)
+                    {
+                        //_logger.LogError(ex, "Order status verification failed for {OrderId}", orderId);
+                        status = "Pending";
+                    }
+                }*/
 
                 var paymentRecord = await GetPaymentRecordByOrderIdAsync(
-        G("order_id"));
+        orderId);
 
-
-                string SubscriberPassword = PasswordGenerator.GenerateStrongPassword(10);
-                var encryptedPassword = PasswordHashHandler.HashPassword(SubscriberPassword);
+                // For SubscriberId to check Password empty
+                var subscriber = await _dbContext.subscription.FirstOrDefaultAsync(s => s.subscription_id == paymentRecord.subscription_id);
+                var subscriberDetails = await _dbContext.subscriber.FirstOrDefaultAsync(s => s.subscriber_id == subscriber.subscriber_id);
+                string encryptedPassword = string.Empty; string SubscriberPassword = string.Empty;
+                if (subscriberDetails != null && string.IsNullOrWhiteSpace(subscriberDetails.password))
+                {
+                    SubscriberPassword = PasswordGenerator.GenerateStrongPassword(10);
+                    encryptedPassword = PasswordHashHandler.HashPassword(SubscriberPassword);
+                    // Update password in subscriber table
+                    subscriberDetails.password = encryptedPassword;
+                    _dbContext.subscriber.Update(subscriberDetails);
+                    await _dbContext.SaveChangesAsync();
+                    await _emailService.SendUserLoginCredentialsEmailAsync(new ContactUsRequest
+                    {
+                        FullName = subscriberDetails.subscriber_name,
+                        Email = subscriberDetails.email,
+                        Password = SubscriberPassword,
+                        Message = $"Your subscription has been activated. Your login credentials are provided below."
+                    });
+                }
+                // Need to check here if password is empty then generate password and update in subscriber table and send email and sms to subscriber with login credentials
                 await UpdateSubscriptionPaymentAsync(
-             paymentRecord.subscription_payment_id, encryptedPassword,
-             G("tracking_id"),
-              G("order_status"),
-             G("payment_mode"),
-             true
-         );
+                     paymentRecord.subscription_payment_id,
+                       G("tracking_id"),
+                      G("order_status"),
+                      G("payment_mode"),
+                       true
+                    );
+                var emailDetails = await GetSubscriptionEmailDetailsAsync(
+                    paymentRecord.subscription_payment_id);
 
-              //  var subscriptionEmailDetails = await GetSubscriptionEmailDetailsAsync(paymentRecord.subscription_payment_id);
-              //  if(subscriptionEmailDetails != null && SubscriberPassword != null)
-              //  {
-              //      throw new Exception("Subscription email details not found.");
-              //  }
-              //  _emailService.SendUserLoginCredentialsEmailAsync(new ContactUsRequest
-              //{
-              //    FullName = subscriptionEmailDetails.SubscriberName,
-              //    Email = subscriptionEmailDetails.Email,
-              //    Password = SubscriberPassword,
-              //    Message = $"Your subscription has been activated. Your login credentials are provided below."
-              //});
-
-
+                if (emailDetails != null)
+                {
+                    try
+                    {
+                        await _emailService.SendSubscriptionPaymentEmailAsync(emailDetails);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"Subscription confirmation email failed: {ex.Message}");
+                    }
+                }
+                if (emailDetails != null && !string.IsNullOrWhiteSpace(emailDetails.Mobile))
+                {
+                    try
+                    {
+                        await _smsService.SendSmsViaQueryAsync(
+                            Subscriber: emailDetails.SubscriberName,
+                            OrderNo: emailDetails.OrderId,
+                            subscriptionPlan: emailDetails.Edition + "-" + emailDetails.PlanName,
+                            Amount: emailDetails.TotalAmount.ToString(),
+                            mobileNumber: emailDetails.Mobile);
+                    }
+                    catch (Exception ex)
+                    {
+                        // Log SMS error but don't fail the entire flow
+                        Console.WriteLine($"SMS sending failed: {ex.Message}");
+                    }
+                }
                 var qs = $"order_id={G("order_id")}&order_status={G("order_status")}&tracking_id={G("tracking_id")}" +
                          $"&bank_ref_no={G("bank_ref_no")}&amount={G("amount")}&payment_mode={G("payment_mode")}" +
                          $"&failure_message={G("failure_message")}&status_message={G("status_message")}";
@@ -370,7 +440,7 @@ namespace SWWebAPI.Controllers
                     countryId);
 
                 var order = await _razorpay.CreateOrderAsync(request);
-                
+
                 // Get Razorpay Order ID
                 string? razorpayOrderId = order.GetProperty("id").GetString();
 
@@ -402,7 +472,7 @@ namespace SWWebAPI.Controllers
             }
         }
         private async Task UpdateSubscriptionPaymentAsync(
-    int paymentRecordId,string subscriberPassword,
+    int paymentRecordId, 
     string razorpayPaymentId,
     string paymentStatus,
     string? paymentMethod,
@@ -420,12 +490,11 @@ namespace SWWebAPI.Controllers
             {
                 Value = paymentRecordId
             });
-            command.Parameters.Add(new SqlParameter(
-             "@SubscriberPassword", SqlDbType.NVarChar, 150)
-            {
-                Value = subscriberPassword
-            });
-
+            //command.Parameters.Add(new SqlParameter(
+            // "@SubscriberPassword", SqlDbType.NVarChar, 150)
+            //{
+            //    Value = subscriberPassword
+            //});
             command.Parameters.Add(new SqlParameter(
                 "@RazorpayPaymentId", SqlDbType.NVarChar, 100)
             {
@@ -550,7 +619,7 @@ namespace SWWebAPI.Controllers
                 string paymentStatus = payment.Status.ToLowerInvariant();
 
                 await UpdateSubscriptionPaymentAsync(
-                    paymentRecord.subscription_payment_id,"",
+                    paymentRecord.subscription_payment_id, 
                     request.PaymentId,
                     paymentStatus,
                     payment.Method,
@@ -631,7 +700,7 @@ namespace SWWebAPI.Controllers
             var sql = @"
    select sb.subscriber_name SubscriberName,sb.email Email,plan_name PlanName,M.title Edition,durationmonths SubscriptionTerm,
 PP.price SubscriptionAmount,PP.courier_price as CourierCharges,0 ProcessingFee,0 GstAmount,  
-SP.Amount TotalAmount,RazorpayPaymentId PaymentId,RazorpayOrderId OrderId,issue_date StartDate,expirydate EndDate
+SP.Amount TotalAmount,RazorpayPaymentId PaymentId,RazorpayOrderId OrderId,issue_date StartDate,expirydate EndDate,mobile Mobile
 from subscription_payment SP
 INNER JOIN subscription S ON SP.subscription_id = S.subscription_id
 INNER JOIN subscription_plan SBP ON S.plan_id = SBP.plan_Id
@@ -680,9 +749,11 @@ WHERE SP.subscription_payment_id =" + subscriptionPaymentId;
 
                                 EndDate = reader["EndDate"] == DBNull.Value
                                     ? null
-                                    : Convert.ToDateTime(reader["EndDate"])
+                                    : Convert.ToDateTime(reader["EndDate"]),
+
+                                Mobile = reader["Mobile"]?.ToString() ?? ""
                             };
-                           
+
                         }
                     }
                 }
@@ -697,7 +768,7 @@ WHERE SP.subscription_payment_id =" + subscriptionPaymentId;
             public int SubscriptionId { get; set; }
             public int PaymentRecordId { get; set; }
         }
-       
+
 
         public class VerifyPaymentRequest
         {
@@ -725,7 +796,7 @@ WHERE SP.subscription_payment_id =" + subscriptionPaymentId;
             [JsonPropertyName("method")]
             public string Method { get; set; } = "";
         }
-        public record InitiateRequest(decimal Amount, string? Name, string? Email, string? Phone,int PlanId);
+        public record InitiateRequest(decimal Amount, string? Name, string? Email, string? Phone, int PlanId);
 
         public class CcAvenueOptions
         {
@@ -736,7 +807,8 @@ WHERE SP.subscription_payment_id =" + subscriptionPaymentId;
             public string Currency { get; set; } = "INR";
             public string ResponseUrl { get; set; } = "";
             public string FrontendUrl { get; set; } = "";
-          
+            public string StatusApiUrl { get; set; } = "";
+
         }
 
     }

@@ -26,6 +26,7 @@ namespace SWWebAPI.Data
         public DbSet<MenuSubSectionsDto> MenuSubSections { get; set; }
         public DbSet<PlanPrice> planprice { get; set; }
         public DbSet<SubscriptionPayment> subscription_payment { get; set; }
+        public DbSet<Subscription> subscription { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
