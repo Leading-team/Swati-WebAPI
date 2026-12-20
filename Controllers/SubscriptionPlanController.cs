@@ -191,7 +191,8 @@ namespace SWWebAPI.Controllers
            pp.planpriceid PlanPriceId,
            p.Plan_name PlanName,
             pp.Price,
-            pp.courier_price Courier_Price
+             ISNULL(pp.courier_price, 0) Courier_Price,
+           ISNULL(pp.international_price, 0) International_Price
         FROM Subscription_Plan p
         JOIN PlanPrice pp
             ON pp.Plan_Id = p.Plan_Id

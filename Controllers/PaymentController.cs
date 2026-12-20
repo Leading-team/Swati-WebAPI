@@ -320,18 +320,24 @@ namespace SWWebAPI.Controllers
 
                 // NOTE: in production, confirm final status server-side via CCAvenue's Order Status API
                 // and update your DB here. Never trust only the browser redirect.
-               var orderId = data.GetValueOrDefault("order_id", "");
-  /*               var trackingId = data.GetValueOrDefault("tracking_id", "");
-                var paidAmount = data.GetValueOrDefault("amount", "");
+                var orderId = data.GetValueOrDefault("order_id", "");
                 var status = data.GetValueOrDefault("order_status", "");
+                var trackingId = data.GetValueOrDefault("tracking_id", "");
+                var paidAmount = data.GetValueOrDefault("amount", "");
+                bool bSignatureVerified = false;
                 // Confirm with CCAvenue before telling the customer it succeeded
-                if (IsPaid(status))
+               /* if (IsPaid(status))
                 {
                     try
                     {
                         var verified = await _statusService.GetOrderStatusAsync(orderId, trackingId);
                         var verifiedStatus = verified.TryGetValue("order_status", out var el) ? el.GetString() : null;
                         if (!IsPaid(verifiedStatus)) status = "Unverified";
+                        else
+                        {
+                            bSignatureVerified = true;
+                        }
+
                     }
                     catch (Exception ex)
                     {
@@ -347,7 +353,7 @@ namespace SWWebAPI.Controllers
                 var subscriber = await _dbContext.subscription.FirstOrDefaultAsync(s => s.subscription_id == paymentRecord.subscription_id);
                 var subscriberDetails = await _dbContext.subscriber.FirstOrDefaultAsync(s => s.subscriber_id == subscriber.subscriber_id);
                 string encryptedPassword = string.Empty; string SubscriberPassword = string.Empty;
-                if (subscriberDetails != null && string.IsNullOrWhiteSpace(subscriberDetails.password))
+                if (subscriberDetails != null && string.IsNullOrWhiteSpace(subscriberDetails.password) && IsPaid(status))
                 {
                     SubscriberPassword = PasswordGenerator.GenerateStrongPassword(10);
                     encryptedPassword = PasswordHashHandler.HashPassword(SubscriberPassword);
@@ -371,35 +377,38 @@ namespace SWWebAPI.Controllers
                       G("payment_mode"),
                        true
                     );
-                var emailDetails = await GetSubscriptionEmailDetailsAsync(
-                    paymentRecord.subscription_payment_id);
+                if (IsPaid(status))
+                {
+                    var emailDetails = await GetSubscriptionEmailDetailsAsync(
+                        paymentRecord.subscription_payment_id);
 
-                if (emailDetails != null)
-                {
-                    try
+                    if (emailDetails != null)
                     {
-                        await _emailService.SendSubscriptionPaymentEmailAsync(emailDetails);
+                        try
+                        {
+                            await _emailService.SendSubscriptionPaymentEmailAsync(emailDetails);
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"Subscription confirmation email failed: {ex.Message}");
+                        }
                     }
-                    catch (Exception ex)
+                    if (emailDetails != null && !string.IsNullOrWhiteSpace(emailDetails.Mobile))
                     {
-                        Console.WriteLine($"Subscription confirmation email failed: {ex.Message}");
-                    }
-                }
-                if (emailDetails != null && !string.IsNullOrWhiteSpace(emailDetails.Mobile))
-                {
-                    try
-                    {
-                        await _smsService.SendSmsViaQueryAsync(
-                            Subscriber: emailDetails.SubscriberName,
-                            OrderNo: emailDetails.OrderId,
-                            subscriptionPlan: emailDetails.Edition + "-" + emailDetails.PlanName,
-                            Amount: emailDetails.TotalAmount.ToString(),
-                            mobileNumber: emailDetails.Mobile);
-                    }
-                    catch (Exception ex)
-                    {
-                        // Log SMS error but don't fail the entire flow
-                        Console.WriteLine($"SMS sending failed: {ex.Message}");
+                        try
+                        {
+                            await _smsService.SendSmsViaQueryAsync(
+                                Subscriber: emailDetails.SubscriberName,
+                                OrderNo: emailDetails.OrderId,
+                                subscriptionPlan: emailDetails.Edition + "-" + emailDetails.PlanName,
+                                Amount: emailDetails.TotalAmount.ToString(),
+                                mobileNumber: emailDetails.Mobile);
+                        }
+                        catch (Exception ex)
+                        {
+                            // Log SMS error but don't fail the entire flow
+                            Console.WriteLine($"SMS sending failed: {ex.Message}");
+                        }
                     }
                 }
                 var qs = $"order_id={G("order_id")}&order_status={G("order_status")}&tracking_id={G("tracking_id")}" +
@@ -472,7 +481,7 @@ namespace SWWebAPI.Controllers
             }
         }
         private async Task UpdateSubscriptionPaymentAsync(
-    int paymentRecordId, 
+    int paymentRecordId,
     string razorpayPaymentId,
     string paymentStatus,
     string? paymentMethod,
@@ -619,7 +628,7 @@ namespace SWWebAPI.Controllers
                 string paymentStatus = payment.Status.ToLowerInvariant();
 
                 await UpdateSubscriptionPaymentAsync(
-                    paymentRecord.subscription_payment_id, 
+                    paymentRecord.subscription_payment_id,
                     request.PaymentId,
                     paymentStatus,
                     payment.Method,
