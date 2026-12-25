@@ -5,6 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using SWWebAPI.Controllers;
 using SWWebAPI.Data;
+using SWWebAPI.Interfaces;
 using SWWebAPI.Models;
 using SWWebAPI.Models.Entities;
 using SWWebAPI.Services;
@@ -99,7 +100,7 @@ builder.Services.Configure<RazorpayOptions>(
 builder.Services.AddHttpClient<RazorpayClient>();
 
 builder.Services.AddScoped<ISubscriberService, SubscriberService>();
-
+builder.Services.AddScoped<IPasswordResetService, PasswordResetService>();
 builder.Services.AddControllers();
 var app = builder.Build();
 

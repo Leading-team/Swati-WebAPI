@@ -27,7 +27,11 @@ namespace SWWebAPI.Data
         public DbSet<PlanPrice> planprice { get; set; }
         public DbSet<SubscriptionPayment> subscription_payment { get; set; }
         public DbSet<Subscription> subscription { get; set; }
-
+        public DbSet<PasswordResetToken> PasswordResetTokens
+        {
+            get;
+            set;
+        }
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);

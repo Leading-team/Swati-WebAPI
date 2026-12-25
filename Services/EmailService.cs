@@ -16,6 +16,11 @@ public interface IEmailService
     Task SendSubscriptionPaymentEmailAsync(
     SubscriptionPaymentEmailRequest request,
     CancellationToken cancellationToken = default);
+
+    Task SendPasswordResetEmailAsync(
+       PasswordResetEmailRequest request,
+       CancellationToken cancellationToken = default);
+
 }
 
 public class EmailService : IEmailService
@@ -57,22 +62,42 @@ public class EmailService : IEmailService
                 <p>{System.Net.WebUtility.HtmlEncode(request.Message).Replace("\n", "<br/>")}</p>"
         }.ToMessageBody();
 
-        var client = new MailKit.Net.Smtp.SmtpClient();
+        using (var client = new MailKit.Net.Smtp.SmtpClient())
+        {
+            await client.ConnectAsync(
+                _settings.Host,
+                465,
+                SecureSocketOptions.SslOnConnect,
+                cancellationToken);
 
-        await client.ConnectAsync(
-            _settings.Host,
-            _settings.Port,
-            SecureSocketOptions.StartTls,
-            cancellationToken);
+            await client.AuthenticateAsync(
+                _settings.Username,
+                _settings.Password,
+                cancellationToken);
 
-        await client.AuthenticateAsync(
-            _settings.Username,
-            _settings.Password,
-            cancellationToken);
+            var response = await client.SendAsync(
+                message,
+                cancellationToken);
 
-        var response = await client.SendAsync(message, cancellationToken);
+            await client.DisconnectAsync(true, cancellationToken);
+        }
 
-        await client.DisconnectAsync(true, cancellationToken);
+        //var client = new MailKit.Net.Smtp.SmtpClient();
+
+        //await client.ConnectAsync(
+        //    _settings.Host,
+        //    _settings.Port,
+        //    SecureSocketOptions.StartTls,
+        //    cancellationToken);
+
+        //await client.AuthenticateAsync(
+        //    _settings.Username,
+        //    _settings.Password,
+        //    cancellationToken);
+
+        //var response = await client.SendAsync(message, cancellationToken);
+
+        //await client.DisconnectAsync(true, cancellationToken);
     }
 
 
@@ -233,6 +258,84 @@ public class EmailService : IEmailService
         finally
         {
             await client.DisconnectAsync(true, cancellationToken);
+        }
+    }
+    public async Task SendPasswordResetEmailAsync(
+    PasswordResetEmailRequest request,
+    CancellationToken cancellationToken = default)
+    {
+        var message = new MimeMessage();
+
+        message.From.Add(new MailboxAddress(
+            _settings.FromName,
+            _settings.FromEmail));
+
+        message.To.Add(MailboxAddress.Parse(request.Email));
+
+        message.Subject = "Reset Your Password - Swati Magazine";
+
+        var safeName = System.Net.WebUtility.HtmlEncode(request.FullName);
+        var safeLink = System.Net.WebUtility.HtmlEncode(request.ResetLink);
+
+        message.Body = new BodyBuilder
+        {
+            HtmlBody = $@"
+        <div style='font-family:Arial,sans-serif;
+                    max-width:600px;margin:auto;
+                    border:1px solid #ddd;padding:25px;'>
+
+            <h2>Reset Your Password</h2>
+
+            <p>Dear {safeName},</p>
+
+            <p>
+                We received a request to reset your Swati Magazine
+                account password.
+            </p>
+
+            <p>Click the button below to create a new password:</p>
+
+            <p style='margin:25px 0;'>
+                <a href='{safeLink}'
+                   style='background-color:#1565c0;color:white;
+                          padding:12px 22px;text-decoration:none;
+                          border-radius:5px;'>
+                    Reset Password
+                </a>
+            </p>
+
+            <p>This link is valid for 24 hours and can only be used once.</p>
+
+            <p>
+                If you did not request a password reset,
+                please ignore this email.
+            </p>
+
+            <p>Regards,<br/>Swati Magazine Team</p>
+        </div>"
+        }.ToMessageBody();
+
+        using var client = new MailKit.Net.Smtp.SmtpClient();
+
+        try
+        {
+            await client.ConnectAsync(
+                _settings.Host,
+                _settings.Port,
+                SecureSocketOptions.SslOnConnect,
+                cancellationToken);
+
+            await client.AuthenticateAsync(
+                _settings.Username,
+                _settings.Password,
+                cancellationToken);
+
+            await client.SendAsync(message, cancellationToken);
+        }
+        finally
+        {
+            if (client.IsConnected)
+                await client.DisconnectAsync(true, cancellationToken);
         }
     }
 

@@ -18,10 +18,13 @@ namespace SWWebAPI.Controllers
     {
         private readonly ApplicationDbContext dbContext;
         private readonly ISubscriberService _subscriberService;
-        public SubscriberController(ApplicationDbContext dbContext, ISubscriberService subscriberService)
+        private readonly IEmailService _emailService;
+
+        public SubscriberController(ApplicationDbContext dbContext, ISubscriberService subscriberService, IEmailService emailService)
         {
             this.dbContext = dbContext;
             _subscriberService = subscriberService;
+            _emailService = emailService;
         }
         [HttpPost("VerifySubscriberLogin")]
         public IActionResult VerifySubscriberLogin([FromBody] VerifySubscriberLoginDto loginDto)
@@ -184,27 +187,27 @@ namespace SWWebAPI.Controllers
 
             }*/
         }
-       /* [HttpPost("AddSubscriber")]
-        public IActionResult AddSubscriber(AddSubscriberDto addSubscriberDto)
-        {
-            var subscriberEntity = new subscribers()
-            {
-                subscriber_name = addSubscriberDto.subscriber_name,
-                plan_id = addSubscriberDto.plan_id,
-                issuedate = addSubscriberDto.issuedate,
-                expirydate = addSubscriberDto.expirydate,
-                address1 = addSubscriberDto.address1,
-                address2 = addSubscriberDto?.address2,
-                address3 = addSubscriberDto?.address3,
-                state = addSubscriberDto.state,
-                pincode = addSubscriberDto.pincode,
-                mobilenumber = addSubscriberDto.mobilenumber
+        /* [HttpPost("AddSubscriber")]
+         public IActionResult AddSubscriber(AddSubscriberDto addSubscriberDto)
+         {
+             var subscriberEntity = new subscribers()
+             {
+                 subscriber_name = addSubscriberDto.subscriber_name,
+                 plan_id = addSubscriberDto.plan_id,
+                 issuedate = addSubscriberDto.issuedate,
+                 expirydate = addSubscriberDto.expirydate,
+                 address1 = addSubscriberDto.address1,
+                 address2 = addSubscriberDto?.address2,
+                 address3 = addSubscriberDto?.address3,
+                 state = addSubscriberDto.state,
+                 pincode = addSubscriberDto.pincode,
+                 mobilenumber = addSubscriberDto.mobilenumber
 
-            };
-            dbContext.subscribers.Add(subscriberEntity);
-            dbContext.SaveChanges();
-            return Ok(subscriberEntity);
-        }*/
+             };
+             dbContext.subscribers.Add(subscriberEntity);
+             dbContext.SaveChanges();
+             return Ok(subscriberEntity);
+         }*/
         [HttpPut("UpdateSubscriber")]
         public IActionResult UpdateSubscriber(int subscriber_id, UpdateSubscriberDto updateSubscriberDto)
         {
@@ -224,5 +227,57 @@ namespace SWWebAPI.Controllers
             this.dbContext.SaveChanges();
             return Ok(subscriber);
         }
+
+       // [HttpPost("ForgotPassword")]
+        //public async Task<IActionResult> ForgotPassword(string email)
+        //{
+        //   // var subscriber = this.dbContext.subscriber.Find(email);
+        //    var subscriberDetails = await this.dbContext.subscriber.FirstOrDefaultAsync(s => s.email == email);
+        //    if (subscriberDetails is null)
+        //    {
+        //        return NotFound();
+        //    }
+
+        //    if (subscriberDetails != null )
+        //    {
+        //        string SubscriberPassword = PasswordGenerator.GenerateStrongPassword(10);
+        //        string encryptedPassword = PasswordHashHandler.HashPassword(SubscriberPassword);
+        //        // Update password in subscriber table
+        //        subscriberDetails.password = encryptedPassword;
+        //        dbContext.subscriber.Update(subscriberDetails);
+        //        await dbContext.SaveChangesAsync();
+        //        // Generate a cryptographically secure token.
+        //        var randomBytes = System.Security.Cryptography
+        //            .RandomNumberGenerator.GetBytes(32);
+
+        //        string token = Convert.ToBase64String(randomBytes)
+        //            .TrimEnd('=')
+        //            .Replace('+', '-')
+        //            .Replace('/', '_');
+
+        //        // Store only the hash of the token in your database.
+        //        string tokenHash = Convert.ToHexString(
+        //            System.Security.Cryptography.SHA256.HashData(
+        //                System.Text.Encoding.UTF8.GetBytes(token)));
+
+        //        // TODO: Save tokenHash, subscriber_id, expiry and IsUsed
+        //        // in your PasswordResetTokens table.
+        //        // ExpiryDate = DateTime.UtcNow.AddDays(1)
+
+        //        string resetLink =
+        //            $"https://swatipublication.com/reset-password?token=" +
+        //            Uri.EscapeDataString(token);
+
+        //        await _emailService.SendPasswordResetEmailAsync(new PasswordResetEmailRequest
+        //        {
+        //            FullName = subscriberDetails.subscriber_name,
+        //            Email = subscriberDetails.email,
+        //            ResetLink = resetLink
+        //        });
+        //    }
+        //    return Ok();
+
+        //}
+    
     }
 }
